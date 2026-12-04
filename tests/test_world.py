@@ -11,7 +11,7 @@ import pygame
 
 from game_state import GameState
 from main import Game
-from world import CAPTURE_TIME, HOME, SPAWN, OFFSET, GATES
+from world import CAPTURE_TIME, HOME, SPAWN, OFFSET, GATES, GUARD_DELAY, GUARD_GIVE_UP
 
 
 class WorldTests(unittest.TestCase):
@@ -144,3 +144,59 @@ class WorldTests(unittest.TestCase):
             self.assertEqual(g.state.location,level)
             self.advance(.4,(0,-1))
             self.assertLess(g.world.player.y,y)
+
+
+class GuardTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.game = Game(Path(self.directory.name)/"save.json", smoke=True)
+
+    def tearDown(self):
+        pygame.quit()
+        self.directory.cleanup()
+
+    def advance(self, seconds, direction=(0, 0), holding=False):
+        for _ in range(round(seconds/.02)):
+            self.game.world.update(.02, direction, holding, self.game)
+
+    def capture(self):
+        g = self.game
+        g.world.player.update(g.world.encounters[0]["pos"])
+        self.advance(CAPTURE_TIME+.1, holding=True)
+        self.assertEqual(g.state.cargo, 0)
+        self.assertIsNotNone(g.world.guard)
+
+    def test_guard_catches_idle_player_and_brainrot_returns(self):
+        g = self.game
+        self.capture()
+        g.draw()
+        self.advance(GUARD_DELAY+1)
+        self.assertIsNone(g.state.cargo)
+        self.assertIsNone(g.world.guard)
+        self.assertEqual(g.world.encounters[0]["cooldown"], 0)
+        self.assertEqual(sum(g.state.owned), 0)
+        loaded, _ = GameState.load(g.path)
+        self.assertIsNone(loaded.cargo)
+
+    def test_running_player_escapes_and_guard_stops_at_home(self):
+        g = self.game
+        self.capture()
+        g.world.player.update(640, g.world.encounters[0]["pos"][1])
+        self.advance(2, (0, 1))
+        self.assertEqual(g.state.cargo, 0)
+        self.assertFalse(g.world.at_home)
+        self.assertGreater(g.world.player.distance_to(g.world.guard["pos"]), 34)
+        g.draw()
+        g.world.player.update(SPAWN)
+        self.advance(.02)
+        self.assertIsNone(g.world.guard)
+        self.assertEqual(g.state.owned[0], 1)
+
+    def test_guard_gives_up(self):
+        g = self.game
+        self.capture()
+        g.world.guard["time"] = GUARD_GIVE_UP
+        g.world.guard["wait"] = 0
+        self.advance(.02)
+        self.assertIsNone(g.world.guard)
+        self.assertEqual(g.state.cargo, 0)

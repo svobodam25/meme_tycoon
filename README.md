@@ -27,10 +27,12 @@ Pokud už `.venv` existuje a Pygame je nainstalovaný, stačí poslední příka
 
 ## Mapa a ovládání
 
+- Při první hře se zobrazí **návod** v šesti krocích (Enter / → další, ← zpět, Esc přeskočit). Kdykoli ho znovu otevřeš klávesou **F1**. Starší savy návod přeskočí.
 - Začínáš se 100 Coins na vlastním oploceném pozemku. **WASD / šipky** pohybují hráčem, kamera ho sleduje a vpravo je minimapa.
 - Vyjdi severním vchodem na **Meme louku**. Na sever pokračuje dalších sedm oblastí, od města přes džungli a led až k Nebeskému chrámu. Ploty, domy, stromy a krystaly jsou překážky.
 - Přistup k divokému Brainrotovi a **podrž E 1,4 sekundy bez pohybu**. Chycení je zdarma. Neseš vždy jednoho Brainrota; odnes ho na pozemek na jihu. Teprve doma se přidá do sbírky a začne vydělávat.
 - Divoký Brainrot se po chycení znovu objeví za 25 sekund hry na mapě.
+- **Pozor na Strážce Brainrotů!** Hned po chycení se na místě úlovku objeví strážce s majákem a po 1 sekundě tě začne honit. Je o kousek pomalejší než ty (86–95 % rychlosti podle oblasti), ale prochází stromy, domy i ploty. Když tě dožene, úlovek uteče zpět na své místo a můžeš ho chytit znovu. Na pozemku honička končí; po 35 sekundách to strážce vzdá. Když je mimo obrazovku, ukazuje na něj šipka nahoře a na minimapě červená tečka.
 - **E na pozemku** otevře správu impéria: inventář, úspěchy a prestige. **Esc** nebo **Zpět na mapu** menu zavře. Mimo pozemek není správa přístupná.
 - **E u zamčené brány** odemkne další oblast za Coins. Lokace lze odemknout také v panelu správy u úspěchů a prestige. Inventář vždy ukazuje úlovky ze všech lokací.
 - **Nové druhy objevíš chycením na mapě; další kusy můžeš koupit v obchodě.** Každý kus má vlastní obsazený slot v inventáři; prázdné sloty se nekreslí. Dva stejní Brainroti zabírají dva samostatné sloty. Základní pozemek má **8 slotů**; obsazení i kapacitu vidíš v inventáři a na mapě.

@@ -129,3 +129,51 @@ class InterfaceTests(unittest.TestCase):
                 game.draw()
             finally:
                 pygame.quit()
+
+
+class TutorialTests(unittest.TestCase):
+    def test_tutorial_shows_for_new_player_and_is_remembered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"save.json"
+            game = Game(path)
+            try:
+                from main import TUTORIAL
+                self.assertEqual(game.tutorial, 0)
+                game.draw()
+                game.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_e, mod=0))
+                self.assertEqual(game.view, "world")
+                for step in range(len(TUTORIAL)):
+                    self.assertEqual(game.tutorial, step)
+                    game.draw()
+                    game.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+                self.assertIsNone(game.tutorial)
+                self.assertTrue(game.state.tutorial_done)
+                game.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F1, mod=0))
+                self.assertEqual(game.tutorial, 0)
+                game.draw()
+                with patch.object(game, "mouse", return_value=(640, 615)):
+                    game.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1))
+                self.assertIsNone(game.tutorial)
+            finally:
+                pygame.quit()
+            game = Game(path)
+            try:
+                self.assertIsNone(game.tutorial)
+            finally:
+                pygame.quit()
+
+    def test_old_save_without_flag_skips_tutorial(self):
+        import json
+        from game_state import GameState
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"save.json"
+            GameState().save(path)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertFalse(data["tutorial_done"])
+            del data["tutorial_done"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertTrue(GameState.load(path)[0].tutorial_done)
+            data["tutorial_done"] = 1
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                GameState.load(path)

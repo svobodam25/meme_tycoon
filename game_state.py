@@ -102,6 +102,7 @@ class GameState:
     base_slots: int = BASE_SLOTS
     discovered: list = field(default_factory=list)
     records: list = field(default_factory=list)
+    tutorial_done: bool = False
 
     @property
     def capacity(self):
@@ -361,6 +362,11 @@ class GameState:
         if len({row["era"] for row in records}) != len(records):
             raise ValueError("Duplicitní éra v žebříčku.")
         state.records = records
+        # Saves from before the tutorial existed belong to players who already know the game.
+        tutorial_done = data.get("tutorial_done", True)
+        if type(tutorial_done) is not bool:
+            raise ValueError("Neplatný stav tutoriálu.")
+        state.tutorial_done = tutorial_done
         if data["version"] < 3:
             state.base_slots = max(BASE_SLOTS,math.ceil(state.used_slots/SLOTS_PER_EXPANSION)*SLOTS_PER_EXPANSION)
         else:

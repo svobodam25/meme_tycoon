@@ -25,6 +25,44 @@ THEMES = (
 SPEED = 245
 CAPTURE_TIME = 1.4
 HOME_ROW_STEP = 144
+GUARD_DELAY = 1.0      # seconds the guard needs to notice the theft
+GUARD_CATCH = 34       # distance at which the guard grabs the cargo back
+GUARD_GIVE_UP = 35     # seconds before an exhausted guard stops chasing
+
+
+def guard_speed(zone):
+    # Always a little slower than the player: a clean escape works, bumping into trees does not.
+    return SPEED*min(.95, .86+zone*.013)
+
+
+def draw_guard(surface, x, y, t, scale=1.0):
+    """The Brainrot guard: a stocky cartoon cop with a blinking siren."""
+    def r(v):
+        return max(1, int(round(v*scale)))
+    x, y = int(x), int(y)
+    bob = int(math.sin(t*14)*3*scale)
+    step = int(math.sin(t*14)*6*scale)
+    pygame.draw.ellipse(surface,"#3a2a33",(x-r(26),y+r(2),r(52),r(18)))
+    pygame.draw.line(surface,"#2b2233",(x-r(10),y-r(8)),(x-r(12),y+r(8)+step),r(9))
+    pygame.draw.line(surface,"#2b2233",(x+r(10),y-r(8)),(x+r(12),y+r(8)-step),r(9))
+    body = pygame.Rect(0,0,r(48),r(46))
+    body.midbottom = (x,y-r(4)+bob)
+    pygame.draw.rect(surface,"#1f2640",body.inflate(r(6),r(6)),border_radius=r(16))
+    pygame.draw.rect(surface,"#c2384f",body,border_radius=r(14))
+    pygame.draw.line(surface,"#1f2640",(body.centerx,body.top+r(4)),(body.centerx,body.bottom-r(4)),r(3))
+    pygame.draw.circle(surface,"#ffd76a",(body.centerx+r(11),body.centery-r(4)),r(5))
+    hx, hy = x, body.top-r(14)
+    pygame.draw.circle(surface,"#1f2640",(hx,hy),r(19))
+    pygame.draw.circle(surface,"#e9876f",(hx,hy),r(17))
+    pygame.draw.rect(surface,"#1f2640",(hx-r(19),hy-r(20),r(38),r(12)),border_radius=r(5))
+    siren = "#ff3b3b" if int(t*6)%2 else "#4aa3ff"
+    pygame.draw.circle(surface,siren,(hx,hy-r(24)),r(6))
+    for d in (-1,1):
+        ex, ey = hx+d*r(7), hy+r(1)
+        pygame.draw.circle(surface,"#fff6e0",(ex,ey),r(5))
+        pygame.draw.circle(surface,"#1b1b25",(ex-d*r(1),ey+r(1)),r(2))
+        pygame.draw.line(surface,"#1b1b25",(ex+d*r(6),ey-r(9)),(ex-d*r(5),ey-r(4)),r(3))
+    pygame.draw.arc(surface,"#1b1b25",(hx-r(6),hy+r(8),r(12),r(8)),0,math.pi,r(2))
 
 
 class World:
@@ -41,6 +79,7 @@ class World:
         self.camera = 0
         self.target = None
         self.progress = 0
+        self.guard = None
         self.obstacles = []
         self.encounters = []
         for zone in range(len(LOCATIONS)):
@@ -221,6 +260,11 @@ class World:
             if state.deposit():
                 game.notify(f"{name} je na pozemku a vydělává Coins!")
                 game.save()
+        if self.guard is not None:
+            if state.cargo is None or self.at_home:
+                self.guard = None
+            else:
+                self.update_guard(dt, game)
         target = self.nearest(state) if state.cargo is None else None
         if target != self.target or not holding or direction.length_squared():
             self.progress = 0
@@ -233,11 +277,36 @@ class World:
                 encounter = self.encounters[target]
                 if state.capture(encounter["index"]):
                     encounter["cooldown"] = 25
-                    game.notify("Chyceno! Dones Brainrota na svůj pozemek směrem na jih.")
+                    self.guard = {"pos": pygame.Vector2(encounter["pos"]), "wait": GUARD_DELAY,
+                                  "time": 0.0, "encounter": target}
+                    game.notify("Chyceno! Pozor, Strážce Brainrotů tě honí. Utíkej domů na jih!")
                     game.save()
                 else:
                     game.notify("Nemáš volný slot. Prodej Brainrota nebo rozšiř pozemek.")
                 self.progress = 0
+
+    def update_guard(self, dt, game):
+        state, guard = game.state, self.guard
+        guard["time"] += dt
+        if guard["wait"] > 0:
+            guard["wait"] -= dt
+            return
+        if guard["time"] >= GUARD_GIVE_UP:
+            self.guard = None
+            game.notify("Strážce je vyčerpaný a vzdal to. Dones úlovek v klidu domů.")
+            return
+        offset = self.player-guard["pos"]
+        distance = offset.length()
+        if distance > 0:
+            guard["pos"] += offset*(min(distance, guard_speed(BRAINROTS[state.cargo].location)*dt)/distance)
+        if self.player.distance_to(guard["pos"]) <= GUARD_CATCH:
+            name = BRAINROTS[state.cargo].name
+            state.cargo = None
+            # The stolen Brainrot runs straight back to its spot in the wild.
+            self.encounters[guard["encounter"]]["cooldown"] = 0
+            self.guard = None
+            game.notify(f"Strážce tě chytil! {name} utekl zpátky do divočiny.")
+            game.save()
 
     def interact(self, game):
         if self.at_home:
@@ -285,8 +354,16 @@ class World:
         for species,unit,x,y in self.home_units(state):
             actors.append((y,"home",(species,unit,x)))
         actors.append((self.player.y,"player",None))
+        if self.guard is not None:
+            actors.append((self.guard["pos"].y,"guard",None))
         for y,kind,data in sorted(actors, key=lambda a:a[0]):
             if not -120 < y-cy < 920:
+                continue
+            if kind == "guard":
+                gx, gy = self.guard["pos"]
+                draw_guard(surface, gx, gy-cy, game.elapsed)
+                if self.guard["wait"] > 0:
+                    game.text("!",gx,gy-cy-92,34,"#ff5a5a",True,True)
                 continue
             if kind == "player":
                 x = self.player.x
@@ -341,8 +418,24 @@ class World:
         pygame.draw.line(surface,"#dfd5af",(1194,124),(1194,301),3)
         pygame.draw.circle(surface,"#ffffff",(int(1145+self.player.x/WIDTH*98),int(122+self.player.y/self.height*182)),5)
         game.text("N",1194,123,13,"#f5f4d9",True,True)
+        if self.guard is not None:
+            gx, gy = self.guard["pos"]
+            pygame.draw.circle(surface,"#ff4d4d",(int(1145+gx/WIDTH*98),int(122+gy/self.height*182)),4)
+            distance = self.player.distance_to(self.guard["pos"])
+            if distance < 260 and int(game.elapsed*6)%2:
+                pygame.draw.rect(surface,"#ff4d4d",(0,0,1280,820),8)
+            if 40 <= gy-cy < 175:
+                # Keep a guard near the top edge visible above the HUD.
+                draw_guard(surface, gx, gy-cy, game.elapsed)
+            elif gy-cy < 40:
+                # Off-screen guard: arrow at the top edge pointing to it.
+                ax = int(min(1100,max(40,gx)))
+                pygame.draw.polygon(surface,"#ff4d4d",[(ax,112),(ax-14,136),(ax+14,136)])
+                game.text(f"Strážce {distance:.0f} px",ax,150,15,"#ffb3b3",True,True)
         context = "WASD / šipky · Vydej se na sever a hledej Brainroty."
-        if state.cargo is not None:
+        if state.cargo is not None and self.guard is not None:
+            context = f"Strážce tě honí! Neseš {BRAINROTS[state.cargo].name} · utíkej domů na jih ↓"
+        elif state.cargo is not None:
             context = f"Neseš {BRAINROTS[state.cargo].name}. Vrať se na pozemek na jihu ↓"
         elif self.at_home:
             context = "Tvůj pozemek · E otevře správu · Na lov vyraz směrem na sever ↑"
@@ -354,7 +447,7 @@ class World:
                     context = f"E · Otevřít bránu do {LOCATIONS[level][0]} za {LOCATIONS[level][1]:,} Coins"
         game.box((20,691,1095,109),"#19282b",14)
         game.text(context,40,708,19,"#e1f0ce",True)
-        game.text("WASD / šipky: pohyb   ·   E: interakce / držet pro chycení   ·   Ctrl+S: uložit",40,741,16,"#a8bdb0")
+        game.text("WASD / šipky: pohyb   ·   E: interakce / držet pro chycení   ·   Ctrl+S: uložit   ·   F1: návod",40,741,16,"#a8bdb0")
         if self.progress:
             game.box((40,775,1020,7),"#3c534b",3)
             game.box((40,775,max(7,int(1020*self.progress/CAPTURE_TIME)),7),"#d3f878",3)

@@ -9,7 +9,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame
 
 from game_state import ACHIEVEMENTS, BRAINROTS, LOCATIONS, GameState, save_path
-from world import World, THEMES
+from world import World, THEMES, draw_guard
 from inventory import Inventory
 from sprites import render_character
 
@@ -19,6 +19,31 @@ PANEL = "#1b2330"
 INK = "#f0f3eb"
 MUTED = "#98a5b7"
 LIME = "#d3f878"
+TUTORIAL = (
+    ("Vítej v Meme Tycoonu!", ("Postav co největší Brainrot impérium.",
+                               "Chytáš meme postavičky, nosíš je domů",
+                               "a ony ti samy vydělávají Coins.",
+                               "Začínáš se 100 Coins na vlastním pozemku.")),
+    ("Pohyb po mapě", ("WASD nebo šipky pohybují hráčem.",
+                       "Z pozemku vyjdi severním vchodem nahoru.",
+                       "Vpravo nahoře je minimapa, bílá tečka jsi ty.")),
+    ("Chytání Brainrotů", ("Přistup k divokému Brainrotovi.",
+                           "Podrž E 1,4 sekundy a nehýbej se.",
+                           "Chytání je zdarma, ale uneseš jen jednoho.")),
+    ("Pozor na Strážce!", ("Jakmile Brainrota chytíš, vyrazí za tebou",
+                           "Strážce Brainrotů. Je o kousek pomalejší,",
+                           "ale prochází stromy i domy.",
+                           "Když tě chytí, úlovek uteče zpátky.",
+                           "Utíkej rovnou domů a nenaraz do překážek!")),
+    ("Doma se vydělává", ("Na pozemku se úlovek přidá do sbírky",
+                          "a začne vydělávat Coins každou sekundu.",
+                          "E na pozemku otevře správu: vylepšení,",
+                          "obchod, úspěchy, prestige a žebříčky.")),
+    ("Nové oblasti", ("Na severu čekají zamčené brány.",
+                      "Stoupni si k bráně a stiskni E: za Coins",
+                      "odemkneš oblast se vzácnějšími Brainroty.",
+                      "Návod znovu otevřeš klávesou F1.")),
+)
 
 
 def compact(value):
@@ -63,6 +88,103 @@ class Game:
         self.elapsed = 0
         self.view = "world"
         self.world = World(self.state.plot_level,self.state.base_slots)
+        # New players see the tutorial first; smoke tests and headless checks skip it.
+        self.tutorial = None if smoke or self.state.tutorial_done else 0
+
+    def open_tutorial(self):
+        self.modal = False
+        self.tutorial = 0
+
+    def tutorial_step(self, delta):
+        step = self.tutorial+delta
+        if step >= len(TUTORIAL):
+            self.finish_tutorial()
+        else:
+            self.tutorial = max(0, step)
+
+    def finish_tutorial(self):
+        self.tutorial = None
+        if not self.state.tutorial_done:
+            self.state.tutorial_done = True
+            self.save()
+
+    def keycap(self, label, x, y, width=54, pressed=False):
+        self.box((x-width//2,y-22,width,50),"#0f141c",11)
+        self.box((x-width//2,y-27+3*pressed,width,48),"#e8ecdf" if not pressed else LIME,11)
+        self.text(label,x,y-3+3*pressed,22,"#1b2330",True,True)
+
+    def tutorial_picture(self, step, cx, cy):
+        t = self.elapsed
+        if step == 0:
+            self.character(cx-60,cy-10,"log","#d7ad80",1.0,math.sin(t*2.5)*6)
+            self.character(cx+65,cy+30,"shark","#75c5f0",.9,math.sin(t*2.5+1)*6)
+            for n in range(5):
+                y = cy+120-((t*40+n*36)%180)
+                self.text("+1",cx-120+n*60,y,20,LIME,True,True)
+        elif step == 1:
+            pressed = int(t*2)%4
+            self.keycap("W",cx,cy-20,pressed=pressed==0)
+            for i,key in enumerate("ASD"):
+                self.keycap(key,cx-62+i*62,cy+40,pressed=pressed==(3,2,1)[i])
+            pygame.draw.polygon(self.surface,LIME,[(cx,cy-150),(cx-26,cy-112),(cx+26,cy-112)])
+            self.text("SEVER",cx,cy-90,15,MUTED,True,True)
+            self.text("nebo šipky",cx,cy+110,17,MUTED,center=True)
+        elif step == 2:
+            self.character(cx,cy-40,"shark","#75c5f0",1.0,math.sin(t*2)*4)
+            pygame.draw.ellipse(self.surface,"#e0fa99",(cx-60,cy+40,120,34),3)
+            progress = (t%2.2)/1.4
+            self.box((cx-110,cy+95,220,12),"#3c534b",5)
+            self.box((cx-110,cy+95,max(12,int(220*min(1,progress))),12),LIME,5)
+            self.keycap("E",cx,cy+160,pressed=True)
+            if progress >= 1:
+                self.text("Chyceno!",cx,cy-140,22,LIME,True,True)
+        elif step == 3:
+            run = math.sin(t*1.6)*25
+            draw_guard(self.surface,cx-70+run,cy+70,t,1.6)
+            self.character(cx+85+run,cy+20,"log","#d7ad80",.7,math.sin(t*10)*4)
+            for n in range(3):
+                x = cx+50+run-((t*160+n*30)%50)
+                pygame.draw.line(self.surface,"#ffb3b3",(x,cy-10+n*25),(x-25,cy-10+n*25),3)
+            self.text("!",cx-70+run,cy-135,40,"#ff5a5a",True,True)
+        elif step == 4:
+            self.box((cx-90,cy-30,180,110),"#f1ddad",8)
+            pygame.draw.polygon(self.surface,"#b97056",[(cx-110,cy-28),(cx,cy-110),(cx+110,cy-28)])
+            self.box((cx-20,cy+15,40,65),"#4a675c",5)
+            self.character(cx-100,cy+120,"log","#d7ad80",.6,math.sin(t*2.5)*4)
+            self.character(cx+100,cy+120,"shark","#75c5f0",.6,math.sin(t*2.5+1)*4)
+            for n in range(4):
+                y = cy-60-((t*45+n*40)%160)
+                self.text("+7 / s" if n%2 else "+1 / s",cx-60+n*40,y,17,LIME,True,True)
+        else:
+            self.box((cx-150,cy-14,300,28),"#4f6357",6)
+            self.box((cx-60,cy-34,120,68),"#d3bb82",9)
+            self.box((cx-18,cy-26,36,30),"#27323e",6)
+            pygame.draw.arc(self.surface,"#27323e",(cx-14,cy-44,28,32),0,math.pi,5)
+            self.keycap("E",cx,cy+100,pressed=int(t*2)%2==0)
+            self.text("3 500 Coins",cx,cy-80,20,"#f6d890",True,True)
+
+    def draw_tutorial(self):
+        shade = pygame.Surface((W,H),pygame.SRCALPHA)
+        shade.fill((5,10,18,200))
+        self.surface.blit(shade,(0,0))
+        self.buttons = []
+        step = self.tutorial
+        title, lines = TUTORIAL[step]
+        self.box((170,120,940,560),"#0d1219",24)
+        self.box((176,126,928,548),"#1d2735",22)
+        self.box((200,150,330,500),"#2b3a4e",18)
+        self.tutorial_picture(step,365,390)
+        self.text(f"NÁVOD · {step+1} / {len(TUTORIAL)}",565,165,14,LIME,True)
+        self.text(title,565,192,34,INK,True)
+        for i,line in enumerate(lines):
+            self.text(line,565,268+i*38,20,INK if i == 0 else "#c9d3df")
+        for i in range(len(TUTORIAL)):
+            pygame.draw.circle(self.surface,LIME if i == step else "#3d4b60",(578+i*24,520),7)
+        self.text("Enter / → další · ← zpět · Esc přeskočit",565,545,15,MUTED)
+        self.button("Přeskočit",(565,592,150,46),self.finish_tutorial)
+        self.button("Zpět",(730,592,150,46),lambda:self.tutorial_step(-1),step > 0)
+        last = step == len(TUTORIAL)-1
+        self.button("Hrát!" if last else "Další",(895,592,185,46),lambda:self.tutorial_step(1),True,True)
 
     def text(self, text, x, y, size=18, color=INK, bold=False, center=False):
         key = (size, bold)
@@ -284,6 +406,8 @@ class Game:
         self.surface.fill(BG)
         if self.view == "world":
             self.world.draw(self)
+            if self.tutorial is not None:
+                self.draw_tutorial()
             self.present()
             return
         self.box((28,28,46,46),LIME,14)
@@ -318,7 +442,7 @@ class Game:
         elif time.monotonic()<self.notice_until:
             self.text(self.notice,29,782,14,LIME)
         else:
-            self.text("Automatické uložení každých 15 s a při ukončení · Ctrl+S uložit · Esc zavřít dialog",29,782,14,MUTED)
+            self.text("Automatické uložení každých 15 s a při ukončení · Ctrl+S uložit · Esc zavřít dialog · F1 návod",29,782,14,MUTED)
         for x,y,text,life in self.sparks:
             self.text(text,x,y,24,LIME,True,True)
         if self.modal:
@@ -340,6 +464,8 @@ class Game:
                 self.text("Coins se vrátí na 100; postavy, levely a lokace se resetují.",370,423,16,MUTED)
             self.button("Ještě ne",(370,463,240,48),lambda:setattr(self,"modal",False))
             self.button("Prodat" if self.modal == "sell" else "Začít novou éru",(630,463,280,48),self.confirm_sale if self.modal == "sell" else self.ascend,True,True)
+        if self.tutorial is not None:
+            self.draw_tutorial()
         self.present()
 
     def present(self):
@@ -354,6 +480,23 @@ class Game:
         self.view = "world"
 
     def handle_event(self, event):
+        if self.tutorial is not None:
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_RIGHT, pygame.K_d):
+                    self.tutorial_step(1)
+                elif event.key in (pygame.K_LEFT, pygame.K_a):
+                    self.tutorial_step(-1)
+                elif event.key in (pygame.K_ESCAPE, pygame.K_F1):
+                    self.finish_tutorial()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for rect,action in reversed(self.buttons):
+                    if rect.collidepoint(self.mouse()):
+                        action()
+                        break
+            return
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_F1:
+            self.open_tutorial()
+            return
         if self.view == "menu" and self.tab == "Inventář" and not self.modal:
             self.inventory.handle_event(self,event)
         if event.type == pygame.KEYDOWN:
@@ -382,7 +525,7 @@ class Game:
                 self.elapsed+=dt
                 self.state.tick(dt)
                 self.sparks=[[x,y-35*dt,t,life-dt] for x,y,t,life in self.sparks if life>dt]
-                if self.view == "world" and pygame.key.get_focused():
+                if self.view == "world" and self.tutorial is None and pygame.key.get_focused():
                     keys = pygame.key.get_pressed()
                     control = keys[pygame.K_LCTRL] or keys[pygame.K_RCTRL]
                     direction = (int(keys[pygame.K_d] or keys[pygame.K_RIGHT])-int(keys[pygame.K_a] or keys[pygame.K_LEFT]),
